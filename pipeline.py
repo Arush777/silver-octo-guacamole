@@ -110,7 +110,7 @@ QWEN_DIRECT_SYSTEM = (
 )
 
 QWEN_DIRECT_GUARD = (
-    "\n\n### OUTPUT RULES ###\n"
+    "\n\nBase every factual claim on what is visible in the frames.\n\n### OUTPUT RULES ###\n"
     "1. Wrap the final caption in <caption_output> and </caption_output>.\n"
     "2. Inside the tags: caption text only.\n"
     "3. No preamble, no checklist, no explanation."

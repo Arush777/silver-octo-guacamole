@@ -16,9 +16,15 @@ except Exception:
     pass  # no secrets file when running locally — .env covers it
 
 import config
-from llm_client import ClaudeClient
+from llm_client import ClaudeClient, FireworksClient
 from pipeline import STYLE_GUIDE, caption_video
 from video_utils import resolve_video_url
+
+# The graded pipeline defaults to CAPTION_ASSEMBLY=qwen_direct (Fireworks Qwen vision),
+# which needs a FireworksClient. Only the legacy Claude assemblies use ClaudeClient.
+_ASSEMBLY = (getattr(config, "CAPTION_ASSEMBLY", "qwen_direct") or "qwen_direct").strip().lower()
+_USE_FIREWORKS = _ASSEMBLY == "qwen_direct"
+_KEY_NAME = "FIREWORKS_API_KEY" if _USE_FIREWORKS else "ANTHROPIC_API_KEY"
 
 EXAMPLE_CLIPS = {
     "Urban autumn boulevard (city traffic)": "clip://1860079-uhd_2560_1440_25fps.mp4",
@@ -36,18 +42,25 @@ STYLE_LABELS = {
 
 def _get_api_key() -> str:
     """Read the key fresh on every rerun — Streamlit secrets can be added after boot,
-    and config.py's value is frozen at first import."""
-    key = os.environ.get("ANTHROPIC_API_KEY", "")
+    and config.py's value is frozen at first import. Reads the key the active caption
+    assembly needs (FIREWORKS_API_KEY for qwen_direct, else ANTHROPIC_API_KEY)."""
+    key = os.environ.get(_KEY_NAME, "")
     if not key:
         try:
-            key = st.secrets.get("ANTHROPIC_API_KEY", "")
+            key = st.secrets.get(_KEY_NAME, "")
         except Exception:
             pass
     return key
 
 
 @st.cache_resource
-def get_client(api_key: str) -> ClaudeClient:
+def get_client(api_key: str):
+    """Build the client the active assembly needs — mirrors main.py's _build_client so
+    the demo runs the SAME pipeline as the graded image."""
+    if _USE_FIREWORKS:
+        return FireworksClient(
+            api_key, config.FIREWORKS_MODEL_ID, config.FIREWORKS_BASE_URL,
+        )
     model = (
         os.environ.get("CLAUDE_MODEL_ID", "")
         or os.environ.get("ANTHROPIC_MODEL_ID", "")
@@ -84,9 +97,10 @@ if play_url:
 if st.button("Generate captions", type="primary", disabled=not (video_url and styles)):
     api_key = _get_api_key()
     if not api_key:
+        _example = "fw_..." if _USE_FIREWORKS else "sk-ant-..."
         st.error(
-            "ANTHROPIC_API_KEY is not set. Add it in the app's **Settings → Secrets** as\n\n"
-            '`ANTHROPIC_API_KEY = "sk-ant-..."`\n\n'
+            f"{_KEY_NAME} is not set. Add it in the app's **Settings → Secrets** as\n\n"
+            f'`{_KEY_NAME} = "{_example}"`\n\n'
             "then reboot the app (Manage app → ⋮ → Reboot)."
         )
         st.stop()
